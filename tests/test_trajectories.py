@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from msinf.binning import weighted_bin_mean_batch
 from msinf.plotting import trajectories as plotting
 
 
@@ -59,4 +60,14 @@ def test_joint_draws_include_detection_and_conditional_study_effects():
 
 def test_grid_rejects_invalid_options():
     with pytest.raises(ValueError, match="positive"):
-        plotting.plot_all_study_trajectories("unused", "unused", ncols=0)
+        plotting.plot_all_study_trajectories("unused", "unused", "unused", ncols=0)
+
+
+def test_bin_means_is_the_models_age_bin_average():
+    rng = np.random.default_rng(0)
+    n_age = len(plotting.AGE_GRID)
+    prop = rng.dirichlet(np.ones(n_age), size=2)
+    per_person = rng.uniform(0.0, 1.0, size=(2, n_age))
+    site, age0, age1 = np.array([0, 1, 1]), np.array([0.0, 2.0, 5.0]), np.array([2.0, 10.0, 15.0])
+    expected = weighted_bin_mean_batch(per_person * prop, prop, site, age0, age1, plotting.AGE_GRID)
+    np.testing.assert_allclose(plotting.bin_means(per_person[site], prop[site], age0, age1), expected, rtol=1e-5)

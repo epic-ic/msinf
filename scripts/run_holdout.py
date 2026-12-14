@@ -4,8 +4,8 @@ Resolves the config, calls :func:`msinf.evaluate.evaluate`, and writes what
 comes back into the run's output directory.
 
 This is a *Griffin* fit, so it keeps CORE_PARAMS, the reference draws and
-init-by-value; only a caller passing its own parameters/curves needs the
-name-free init (``mcmc.init_strategy=median``).
+init-by-value; a caller passing its own parameters/curves needs
+``mcmc.init_strategy=median`` or ``griffin_jitter``.
 
     python scripts/run_holdout.py +experiment=holdout_study
     python scripts/run_holdout.py -m +experiment=holdout_age holdout.seed=1,2,3,4,5
@@ -47,6 +47,7 @@ def main(cfg: DictConfig) -> None:
         n_replicates=int(cfg.eval.n_replicates),
         seed=int(cfg.run.seed),
         figures=bool(cfg.eval.figures),
+        combine_chains=str(cfg.eval.get("combine_chains", "pool")),
     )
 
     (outdir / "metrics.json").write_text(
@@ -54,6 +55,8 @@ def main(cfg: DictConfig) -> None:
     )
     for name, payload in result.figures.items():
         (outdir / name).write_bytes(payload)
+    for fold, frame in result.fitted.items():
+        frame.to_csv(outdir / f"fitted_{fold}.csv", index=False)
 
     print(json.dumps({"split": result.info.get("split"), **result.metrics}, indent=2, sort_keys=True))
 

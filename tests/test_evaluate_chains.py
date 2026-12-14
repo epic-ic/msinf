@@ -3,7 +3,8 @@
 Unit-level, on hand-built arrays. What is pinned here is the arithmetic: that
 the conditional density is the ratio that removes one unit from a study whose
 effect is shared, that stacking sends the weight to the chains that predict and
-shares it among chains that predict alike, and that thinning keeps every chain.
+shares it among chains that predict alike, that thinning keeps every chain, and
+that the chain jackknife sees a chain that disagrees with the rest.
 """
 
 import numpy as np
@@ -13,18 +14,20 @@ from msinf.dtypes import set_precision
 
 set_precision("f64")
 
-import jax.numpy as jnp  # noqa: E402
-from scipy.special import logsumexp  # noqa: E402
+import jax.numpy as jnp
+from scipy.special import logsumexp
 
-from msinf.evaluate import (  # noqa: E402
+from msinf.evaluate import (
+    _chain_mcse,
+    _Chains,
     _conditional,
     _pointwise_elpd,
     _replicate_index,
     _score_draws,
     _stack_weights,
 )
-from msinf.fit import FitResult  # noqa: E402
-from msinf.likelihood import GH_WEIGHTS, N_GH_NODES  # noqa: E402
+from msinf.fit import FitResult
+from msinf.likelihood import GH_WEIGHTS, N_GH_NODES
 
 
 def test_the_conditional_density_is_the_study_over_the_study_without_the_unit():
@@ -95,3 +98,20 @@ def test_replicates_follow_the_weights():
     idx = _replicate_index(weights, 20)
     assert len(idx) == 20 and not np.any((idx >= 10) & (idx < 20))
     np.testing.assert_array_equal(_replicate_index(np.full(10, 0.1), 5), [0, 2, 4, 6, 8])
+
+
+@pytest.mark.parametrize("combine_chains", ["pool", "stack"])
+def test_the_chain_jackknife_is_zero_for_identical_chains_and_sees_one_that_differs(combine_chains):
+    rng = np.random.default_rng(4)
+    chain = np.repeat(np.arange(4), 50)
+    same = np.tile(rng.normal(-2.0, 0.3, size=(50, 6)), (4, 1))
+    chains = _Chains.build(combine_chains, chain, 4, same)
+    for value in _chain_mcse(chains, {"train": same}).values():
+        assert value == pytest.approx(0.0, abs=1e-9)
+
+    differs = same.copy()
+    differs[chain == 3] -= 2.0
+    chains = _Chains.build(combine_chains, chain, 4, differs)
+    mcse = _chain_mcse(chains, {"train": differs})
+    assert set(mcse) == {"elpd_train_mcse", "elpd_loo_train_mcse"}
+    assert mcse["elpd_train_mcse"] > 0.1

@@ -335,22 +335,21 @@ def model_kwargs_for_sampler(model_kwargs: dict) -> dict:
 INIT_STRATEGIES = ("griffin", "griffin_jitter", "median", "default", "pathfinder")
 
 
-def init_to_jittered_value(site=None, values=None, scale=0.5, init_strategy=init_to_median):
+def init_to_jittered_value(site=None, values: dict | None = None, scale: float = 0.5, init_strategy=init_to_median):
     """``init_to_value``, displaced per chain by ``scale`` on the unconstrained scale.
 
-    ``init_to_value`` starts every chain at one point, and chains that cannot
-    disagree about where they started cannot show a posterior with two modes:
-    under the study split the Dicko Doneguebougou EIR has two, about 50 and
-    about 320, that fit the training rows equally well. Each chain draws its
-    displacement from its own init key, so the starts differ between chains and
-    are reproducible within one.
+    ``init_to_value`` starts every chain at the same point, so chains cannot
+    disagree about which mode of a multimodal posterior they settle in, and
+    ``r_hat`` cannot flag it. Each chain draws its displacement from its own
+    init key, so the starts differ between chains and are reproducible.
 
     A site with no value, with a value of the wrong shape, or whose value falls
     outside its support (a candidate model reusing a Griffin name for something
     else) falls back to ``init_strategy``.
     """
     if site is None:
-        return partial(init_to_jittered_value, values=values or {}, scale=scale, init_strategy=init_strategy)
+        return partial(init_to_jittered_value, values=values, scale=scale, init_strategy=init_strategy)
+    values = values or {}
     if (
         site["type"] == "sample"
         and not site["is_observed"]
@@ -381,8 +380,8 @@ def resolve_init_strategy(
     * ``griffin`` -- Griffin-refit fixed starts by parameter name. Only
       meaningful on the Hydra path, where the parameters *are* Griffin's.
     * ``griffin_jitter`` -- the same starts, displaced per chain by
-      ``cfg.init_jitter`` (:func:`init_to_jittered_value`), for every sample
-      site that has one; ``init_to_median`` for the rest. Works for a candidate
+      ``cfg.init_jitter`` (:func:`init_to_jittered_value`), and
+      ``init_to_median`` for sites with no Griffin value. Works for a candidate
       model too: the observational scaffolding and any Griffin name it keeps
       start where the incumbent does.
     * ``median`` -- ``init_to_median``. The name-free option: a candidate model

@@ -1,7 +1,12 @@
+[build-system]
+requires = ["hatchling", "hatch-vcs"]
+build-backend = "hatchling.build"
+
 [project]
 name = "msinf"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Malaria simulation inference comparison code (Griffin-style MCMC reproduction)"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
@@ -27,11 +32,15 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["ruff==0.16.10", "pyright>=1.1.380", "pytest>=8.2"]
 
-[tool.setuptools]
-package-dir = {"" = "src"}
+[tool.hatch.version]
+source = "vcs"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.hatch.metadata]
+# Needed for the dmeq git dependency above.
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/msinf"]
 
 [tool.ruff]
 line-length = 120
@@ -47,10 +56,6 @@ reportArgumentType = false
 reportCallIssue = false
 reportAttributeAccessIssue = false
 reportIndexIssue = false
-
-[build-system]
-requires = ["setuptools>=77", "wheel"]
-build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
 # tests/fixtures.py is imported by the backend tests as a plain module.

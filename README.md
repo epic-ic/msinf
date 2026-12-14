@@ -2,14 +2,14 @@
 
 Reproduction-focused comparison repo for Griffin-style malaria inference.
 
-## Inputs (not tracked in git)
+## Inputs
 
-Place local inputs at:
+The inputs the default config fits are committed under `artifacts/inputs/`:
 
-- `artifacts/inputs/study_data_2014.csv`
-- `artifacts/inputs/eir_site_priors.csv`
+- `study_data_2014.csv` -- the observation table
+- `eir_site_priors_griffin2014.csv` -- site EIR priors, columns `site_index,eir_estimate,eir_category`
 
-Required EIR columns: `site_index,eir_estimate,eir_category`
+Everything else under `artifacts/` is local and untracked.
 
 ## Run inference (Hydra)
 
@@ -41,6 +41,14 @@ python scripts/run_inference.py -m 'core.active_core_csv="IC0,kc,phi0,phi1,uc","
 
 # Per-site WPP mortality instead of dmeq's uniform death rate (default: uniform)
 python scripts/run_inference.py data.mortality_csv=site_mortality_griffin_grid.csv
+
+# Start every chain at the same Griffin values (default: griffin_jitter, which
+# displaces each chain's start by mcmc.init_jitter so r_hat can flag a multimodal posterior)
+python scripts/run_inference.py mcmc.init_strategy=griffin
+
+# dmeq's own 10-node biting-heterogeneity quadrature (default: 40), which
+# reproduces fits made before curves.het_nodes existed
+python scripts/run_inference.py curves.het_nodes=10
 ```
 
 ## Fit backends
@@ -88,13 +96,21 @@ python scripts/run_holdout.py -m +experiment=holdout_age run.seed=1,2,3,4,5
 python scripts/holdout_report.py multirun/<date>/<time>
 ```
 
-Each run writes `metrics.json` plus posterior-predictive and randomised-PIT
-figures into its output directory. **Gate on the between-fold spread before
-trusting `elpd_holdout` to rank anything:** if a fold costs more than a
-candidate curve family does, the metric cannot rank candidates.
+Each run writes `metrics.json`, posterior-predictive and randomised-PIT
+figures, and `fitted_train.csv` / `fitted_holdout.csv` (every observed row
+beside its predictive quantiles, fitted rate, PIT and elpd) into its output
+directory. **Gate on the between-fold spread before trusting `elpd_holdout` to
+rank anything:** if a fold costs more than a candidate curve family does, the
+metric cannot rank candidates.
 
 `elpd_holdout` scores prevalence per row and incidence per (site × age-group)
-cell; see `msinf/likelihood.py`.
+cell; see `msinf/likelihood.py`. `elpd_loo_train` is PSIS leave-one-out on the
+training units, the training score that does not reward extra parameters.
+
+When chains settle in different modes, `eval.combine_chains=stack` weights them
+by stacking their leave-one-out predictives instead of pooling every draw
+equally. The `*_mcse` metrics are a leave-one-chain-out jackknife of how much
+each total depends on which chains ran.
 
 ## Fitting a different curve family
 
@@ -111,6 +127,8 @@ curves(params, log_eir, ft, ages, prop, mu) -> (prev_m, inc)
 returning metrics and figures as bytes. It uses no Hydra, assumes no working
 directory and writes nothing, so it is safe to call inside a child process;
 `scripts/run_holdout.py` is the same function's other caller.
+`msinf.evaluate.score(cfg, fit_result, model_kwargs, ...)` re-scores a fit that
+has already run.
 
 ## Diagnostics bundle
 
@@ -137,7 +155,7 @@ python scripts/likelihood_diag.py --run-dir outputs/<date>/<time>
 Works with any run directory; pass `--precision f64` to match a run fitted at
 double precision.
 
-## Age trajectories for all studies
+## Age trajectories
 
 ```python
 from msinf.plotting import plot_all_study_trajectories
@@ -145,19 +163,36 @@ from msinf.plotting import plot_all_study_trajectories
 pngs = plot_all_study_trajectories(
     "outputs/<date>/<time>/numpyro_jamie_samples.npz",
     "artifacts/inputs/study_data_2014.csv",
-    outdir="artifacts/figures/trajectories",
+    "artifacts/figures/trajectories",
     effects="conditional",
-    n_draws=100,
     max_age=20,
-    ncols=4,
 )
 ```
 
-Returns paths under `pngs["incidence"]` and `pngs["prevalence"]`. Each PNG
-contains a panel for every site with observations for that outcome. Blue
-diamonds show observations, green curves and shading show the posterior median
-and pointwise 95% credible interval, and orange diamonds show fitted
-population-weighted age-group averages. Conditional study effects and incidence
-case-detection scaling are included; observation overdispersion is excluded
-from these bands. Prevalence is microscopy prevalence. These curves use dmeq's
-default demography, so use a fit with `mortality_csv: null`.
+Writes one PNG per outcome, `pngs["incidence"]` and `pngs["prevalence"]`, with
+a panel for every site that has observations of it. Blue diamonds are the
+observations, the green curve and shading the posterior median and pointwise 95%
+credible interval, and orange diamonds the fitted population-weighted age-group
+averages the likelihood compares with the data. `effects` sets which study
+effects are drawn into the curves (`none`, `population` or `conditional`; see
+`msinf/plotting/trajectories.py`); case-detection scaling is always included and
+observation overdispersion never is. Pass `het_nodes` if the fit used a
+non-default `curves.het_nodes`. The curves use dmeq's default demography, so
+they match a fit with `mortality_csv: null`.
+
+`study_trajectories` and `plot_study_trajectories` draw one study in detail,
+with each observation's sampling CI and a predictive band that includes the
+overdispersion.
+
+## Building
+
+The package builds with [Hatch](https://hatch.pypa.io/), and its version comes
+from git tags:
+
+```bash
+hatch version   # the version the next build gets
+hatch build     # sdist and wheel in dist/
+```
+
+An untagged commit builds as a development version (`0.1.devN+g<hash>`); tag a
+release (`git tag v0.2.0`) to build it under that version.

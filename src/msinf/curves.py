@@ -93,12 +93,11 @@ _OBSERVATIONAL_PARAMS: tuple[str, ...] = ("rW", "rP")
 #: handed none of its own.
 DMEQ_HET_NODES = 10
 
-#: Nodes the Griffin provider asks dmeq for. Ten is too few: the nodes sit
-#: ~1.25 apart in log EIR (sqrt(s2) = 1.29), each node's curve has a sharp
-#: immunity threshold, and their weighted sum ripples with that period. The
-#: ripple puts spurious modes in the log_eir posterior -- 9 of the 23 sites at
-#: 10 nodes, one up to 18 nats deep -- and is gone by 40, which agrees with 100
-#: to ~0.01 per person-year.
+#: Nodes the Griffin provider asks dmeq for. Ten is too few: each node's curve
+#: has a sharp immunity threshold in log EIR, the nodes sit about one log-EIR
+#: unit apart, and their weighted sum ripples with that period. The ripple puts
+#: spurious modes in the ``log_eir`` posterior. By 40 nodes it is gone and the
+#: curves agree with 100 nodes to about 0.01 episodes per person-year.
 DEFAULT_HET_NODES = 40
 
 
@@ -106,11 +105,23 @@ DEFAULT_HET_NODES = 40
 def het_quadrature(n_nodes: int) -> tuple[np.ndarray, np.ndarray]:
     """Probabilists' Gauss-Hermite nodes and weights for E_{Z~N(0,1)}[g(Z)].
 
-    The same family dmeq hardcodes for its ten (``hermegauss(10)``, weights
-    normalised to sum to one), so only the node count changes.
+    The same family dmeq hardcodes (``hermegauss``, weights normalised to sum
+    to one), so only the node count changes.
     """
     z, w = np.polynomial.hermite_e.hermegauss(n_nodes)
     return z, w / np.sqrt(2.0 * np.pi)
+
+
+def het_quadrature_kwargs(het_nodes: int) -> dict[str, np.ndarray]:
+    """The extra ``dmeq.solve`` arguments for ``het_nodes`` quadrature nodes.
+
+    Empty at :data:`DMEQ_HET_NODES`, which leaves dmeq on its own hardcoded
+    grid so that fits made before this option existed reproduce exactly.
+    """
+    if het_nodes == DMEQ_HET_NODES:
+        return {}
+    z, w = het_quadrature(int(het_nodes))
+    return {"gh_nodes": z, "gh_weights": w}
 
 
 def griffin_curves(params, log_eir, ft, ages, prop, mu, het_nodes: int = DEFAULT_HET_NODES):
@@ -122,19 +133,14 @@ def griffin_curves(params, log_eir, ft, ages, prop, mu, het_nodes: int = DEFAULT
     scaffolding rather than something the solve returns.
 
     ``het_nodes`` is the biting-heterogeneity quadrature size (see
-    :data:`DEFAULT_HET_NODES`). ``DMEQ_HET_NODES`` leaves dmeq on its own
-    hardcoded grid, so runs from before this option reproduce exactly.
+    :data:`DEFAULT_HET_NODES`).
     """
     del prop
     p = dict(params)
     p["EIR"] = jnp.exp(log_eir)
     p["ft"] = ft
     p["eta"] = mu
-    quadrature = {}
-    if het_nodes != DMEQ_HET_NODES:
-        z, w = het_quadrature(int(het_nodes))
-        quadrature = {"gh_nodes": z, "gh_weights": w}
-    out = solve(p, dtype=FloatT(), age_bins_years=ages, **quadrature)
+    out = solve(p, dtype=FloatT(), age_bins_years=ages, **het_quadrature_kwargs(het_nodes))
     # Row 1 is dmeq's PCR prevalence, which nothing observes; it is not returned.
     return out[0, :], out[2, :]
 

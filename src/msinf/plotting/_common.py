@@ -16,6 +16,7 @@ from dmeq import default_parameters, solve
 from matplotlib.lines import Line2D
 
 from ..age_grid import GRIFFIN_AGE_GRID, age_grid_array
+from ..curves import DEFAULT_HET_NODES, het_quadrature_kwargs
 from ..dtypes import FloatT, as_np_float, asfloat
 from ..priors import DMEQ_OVERRIDE_PARAMS, build_griffin_priors, build_xi_priors
 
@@ -86,6 +87,7 @@ def solve_curves(
     site_to_study: np.ndarray,
     curve_row: int,
     core_params: dict[str, np.ndarray] | None = None,  # name -> (D,) per-draw values
+    het_nodes: int = DEFAULT_HET_NODES,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Solve dmeq for each (draw, site). Returns (target_curve, prop_curve).
 
@@ -93,11 +95,13 @@ def solve_curves(
     posterior draws). When omitted, dmeq ``default_parameters`` are used. Passing
     the posterior draws makes the overlay reproduce exactly the curves the
     likelihood evaluated, instead of a default-parameter approximation.
+    ``het_nodes`` should match the fit's (see :data:`msinf.curves.DEFAULT_HET_NODES`).
     """
     p0 = default_parameters()
     p0_j = {k: asfloat(v) for k, v in p0.items()}
     age_grid = asfloat(GRIFFIN_AGE_GRID)
     site_to_study_j = jnp.asarray(site_to_study, dtype=jnp.int32)
+    quadrature = het_quadrature_kwargs(het_nodes)
 
     cp = {
         k: asfloat(v)
@@ -109,7 +113,7 @@ def solve_curves(
         p = dict(p_draw)
         p["EIR"] = jnp.exp(leir)
         p["ft"] = ft
-        out = solve(p, dtype=FloatT(), age_bins_years=age_grid)
+        out = solve(p, dtype=FloatT(), age_bins_years=age_grid, **quadrature)
         return out[curve_row, :], out[PROP_ROW, :]
 
     def curves_for_draw(cp_draw, leir_draw, ft_draw):
