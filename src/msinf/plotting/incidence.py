@@ -142,7 +142,7 @@ def _emit(
     unit_audit.to_csv(out_csv_unit_audit, index=False)
 
     ylabel = "incidence rate (cases per person-year)"
-    if (summary["obs_time_scale"] != 1.0).any():
+    if bool((summary["obs_time_scale"] != 1.0).any()):
         ylabel = "incidence rate (cases per person-year; obs adjusted to model time unit)"
 
     spec = OverlaySpec(

@@ -64,7 +64,7 @@ def site_to_study_from_df(df: pd.DataFrame) -> tuple[np.ndarray, dict, list]:
     """Map each canonical site to its study. Requires ``site_i`` from
     :func:`encode_canonical_sites`."""
     cross = df[["site_i", "study_index"]].drop_duplicates().sort_values(["site_i", "study_index"])
-    if cross.groupby("site_i").size().max() != 1:
+    if cross["site_i"].duplicated().any():
         raise ValueError("Each canonical site must map to exactly one study_index")
     study_levels = sorted(pd.unique(df["study_index"]))
     study_map = {s: i for i, s in enumerate(study_levels)}
@@ -80,12 +80,8 @@ def site_label_map(df: pd.DataFrame, canon_categories: list | None) -> dict[int,
 
 def site_to_study_index(df: pd.DataFrame) -> np.ndarray:
     """Site->study mapping keyed on the raw ``site_index`` column."""
-    cross = (
-        df[["site_index", "study_index"]]
-        .drop_duplicates()
-        .sort_values(["site_index", "study_index"])
-    )
-    if cross.groupby("site_index").size().max() != 1:
+    cross = df[["site_index", "study_index"]].drop_duplicates().sort_values(["site_index", "study_index"])
+    if cross["site_index"].duplicated().any():
         raise ValueError("Each site_index must map to exactly one study_index")
     site_levels = sorted(pd.unique(df["site_index"]))
     cross = cross.set_index("site_index").loc[site_levels]
@@ -136,9 +132,7 @@ def eirs_for_sites(df: pd.DataFrame, eir_prior_df: pd.DataFrame) -> tuple[np.nda
     return np.log(eir_est), eir_cat
 
 
-def aggregate_eir_priors(
-    *, df: pd.DataFrame, eir_priors_csv: Path, n_site: int
-) -> tuple[np.ndarray, np.ndarray]:
+def aggregate_eir_priors(*, df: pd.DataFrame, eir_priors_csv: Path, n_site: int) -> tuple[np.ndarray, np.ndarray]:
     """Per-canonical-site log-EIR prior mean and sd.
 
     Aggregates the raw per-``site_index`` rows of the EIR prior table up to the
@@ -177,9 +171,7 @@ def load_ft_prior_table(df: pd.DataFrame, ft_csv: Path | None) -> pd.DataFrame:
         rows = []
         for s in study_levels:
             if int(s) not in DEFAULT_FT_PRIOR_BY_STUDY:
-                raise ValueError(
-                    f"No default FT prior found for study_index={s}. Provide --ft-priors-csv."
-                )
+                raise ValueError(f"No default FT prior found for study_index={s}. Provide --ft-priors-csv.")
             a, b = DEFAULT_FT_PRIOR_BY_STUDY[int(s)]
             rows.append({"study_index": s, "ft_alpha": a, "ft_beta": b})
         return pd.DataFrame(rows)
@@ -201,7 +193,7 @@ def load_ft_prior_table(df: pd.DataFrame, ft_csv: Path | None) -> pd.DataFrame:
     if tab.isna().any().any():
         missing_studies = tab[tab.isna().any(axis=1)].index.tolist()
         raise ValueError(f"FT prior table has missing rows/values for studies: {missing_studies}")
-    if (tab["ft_alpha"] <= 0).any() or (tab["ft_beta"] <= 0).any():
+    if bool((tab["ft_alpha"] <= 0).any()) or bool((tab["ft_beta"] <= 0).any()):
         raise ValueError("ft_alpha and ft_beta must be > 0")
     return tab.reset_index()
 
@@ -216,10 +208,7 @@ def load_reference_draws(reference_csv: Path | None) -> pd.DataFrame | None:
         return None
     df = pd.read_csv(reference_csv)
     if {"draw", "parameter", "value"}.issubset(df.columns):
-        df = (
-            df.pivot_table(index="draw", columns="parameter", values="value", aggfunc="first")
-            .reset_index(drop=True)
-        )
+        df = df.pivot_table(index="draw", columns="parameter", values="value", aggfunc="first").reset_index(drop=True)
     return df
 
 
@@ -233,9 +222,7 @@ def load_reference_means(reference_csv: Path) -> dict[str, float]:
     for p in CORE_PARAMS:
         ref_col = REFERENCE_PARAM_MAP[p]
         if ref_col not in wide.columns:
-            raise ValueError(
-                f"reference_draws_csv missing column '{ref_col}' needed for core parameter '{p}'"
-            )
+            raise ValueError(f"reference_draws_csv missing column '{ref_col}' needed for core parameter '{p}'")
         col = pd.to_numeric(wide[ref_col], errors="coerce")
         if col.notna().sum() == 0:
             raise ValueError(f"reference column '{ref_col}' has no finite values")
